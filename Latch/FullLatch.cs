@@ -2,27 +2,62 @@
 
 public class FullLatch
 {
-    public bool IsLatched { get; private set; }
+    private readonly object sync = new();
+    private int latchDepth;
+
+    public bool IsLatched
+    {
+        get
+        {
+            lock (sync)
+            {
+                return latchDepth > 0;
+            }
+        }
+    }
 
     public void LatchAndRun(Action action)
     {
+        lock (sync)
+        {
+            latchDepth++;
+        }
+
         try
         {
-            IsLatched = true;
             action();
         }
         finally
         {
-            IsLatched = false;
+            lock (sync)
+            {
+                latchDepth--;
+            }
         }
     }
 
     public void RunIfNotLatched(Action action)
     {
-        if (IsLatched)
+        lock (sync)
         {
-            return;
+            if (latchDepth > 0)
+            {
+                return;
+            }
+
+            latchDepth++;
         }
-        action();
+
+        try
+        {
+            action();
+        }
+        finally
+        {
+            lock (sync)
+            {
+                latchDepth--;
+            }
+        }
     }
 }

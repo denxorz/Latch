@@ -105,4 +105,53 @@ public class FullLatchTests
         Assert.That(classUnderTest.IsLatched, Is.False);
 
     }
+
+    [Test]
+    public void LatchAndRun_NestedLatch_RemainsLatchedUntilOuterActionCompletes()
+    {
+        // Arrange
+        var classUnderTest = new FullLatch();
+        var foo = A.Fake<IFoo>();
+
+        // Act
+        classUnderTest.LatchAndRun(() =>
+        {
+            classUnderTest.LatchAndRun(() => { });
+            classUnderTest.RunIfNotLatched(foo.Bar);
+        });
+
+        // Assert
+        Assert.That(classUnderTest.IsLatched, Is.False);
+        A.CallTo(() => foo.Bar()).MustNotHaveHappened();
+    }
+
+    [Test]
+    public void RunIfNotLatched_ConcurrentCallWhileActionIsRunning_BarIsNotCalled()
+    {
+        // Arrange
+        var classUnderTest = new FullLatch();
+        var foo = A.Fake<IFoo>();
+        using var actionStarted = new ManualResetEventSlim();
+        using var releaseAction = new ManualResetEventSlim();
+
+        var firstAction = Task.Run(() =>
+        {
+            classUnderTest.RunIfNotLatched(() =>
+            {
+                actionStarted.Set();
+                releaseAction.Wait();
+            });
+        });
+
+        // Act
+        actionStarted.Wait();
+        var secondAction = Task.Run(() => classUnderTest.RunIfNotLatched(foo.Bar));
+        secondAction.Wait(TimeSpan.FromSeconds(1));
+        releaseAction.Set();
+        firstAction.Wait();
+
+        // Assert
+        Assert.That(secondAction.IsCompleted, Is.True);
+        A.CallTo(() => foo.Bar()).MustNotHaveHappened();
+    }
 }

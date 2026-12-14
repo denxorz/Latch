@@ -90,4 +90,23 @@ public class LatchTests
         // Assert
         Assert.That(classUnderTest.IsLatched, Is.False);
     }
+
+    [Test]
+    public void RunInsideLatch_NestedLatch_RemainsLatchedUntilOuterActionCompletes()
+    {
+        // Arrange
+        var classUnderTest = new Latch();
+        var foo = A.Fake<IFoo>();
+
+        // Act
+        classUnderTest.RunInsideLatch(() =>
+        {
+            classUnderTest.RunInsideLatch(() => { });
+            classUnderTest.RunInsideLatch(foo.Bar);
+        });
+
+        // Assert
+        Assert.That(classUnderTest.IsLatched, Is.False);
+        A.CallTo(() => foo.Bar()).MustNotHaveHappened();
+    }
 }
